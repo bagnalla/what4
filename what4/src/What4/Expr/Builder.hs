@@ -2402,6 +2402,17 @@ instance IsExprBuilder (ExprBuilder t st fs) where
       -- As integers.
     | Just xi <- asInteger x, Just yi <- asInteger y, yi /= 0 =
         intLit sym (xi `mod` abs yi)
+      -- For positive in-range constants, preserve modulo semantics while
+      -- staying in BV theory: mod(bvToInteger x, c) = bvToInteger (x urem c).
+    | Just (BVToInteger xbv) <- asApp x
+    , Just yi <- asInteger y
+    , yi > 0
+    = let w = bvWidth xbv in
+      if yi <= maxUnsigned w
+      then do ybv <- bvLit sym w (BV.mkBV w yi)
+              r <- bvUrem sym xbv ybv
+              bvToInteger sym r
+      else sbMakeExpr sym (IntMod x y)
     | Just (SemiRingSum xsum) <- asApp x
     , SR.SemiRingIntegerRepr <- WSum.sumRepr xsum
     , Just yi <- asInteger y
