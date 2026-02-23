@@ -94,7 +94,7 @@ z3Tactic = configOption knownRepr "solver.z3.tactic"
 z3TacticDefault :: Text
 z3TacticDefault = ""
 
--- | Enable Z3's bit-blast transform.
+-- | Enable Z3's intblast backend for bit-vector solving.
 z3IntBlast :: ConfigOption BaseBoolType
 z3IntBlast = configOption knownRepr "solver.z3.intblast"
 
@@ -113,7 +113,7 @@ z3Options =
   in [ p, t
      , copyOpt (const $ configOptionText z3StrictParsing) strictSMTParseOpt
      , mkOpt z3Tactic stringOptSty (Just "Z3 tactic") (Just (ConcreteString (UnicodeLiteral z3TacticDefault)))
-     , mkOpt z3IntBlast boolOptSty (Just "Enable Z3 xform.bit_blast transform") (Just (ConcreteBool False))
+     , mkOpt z3IntBlast boolOptSty (Just "Enable Z3 intblast backend (smt.bv.solver=2)") (Just (ConcreteBool False))
      , deprecatedOpt [p] $ mkPath z3PathOLD
      , deprecatedOpt [t] $ mkTmo z3TimeoutOLD
      ] <> SMT2.smtlib2Options
@@ -193,7 +193,7 @@ instance SMT2.SMTLib2GenericSolver Z3 where
                       Just (ConcreteInteger n) | n > 0 -> ["-t:" ++ show n]
                       _ -> []
     intblast <- getOpt =<< getOptionSetting z3IntBlast cfg
-    let intBlastOpt = if intblast then ["xform.bit_blast=true"] else []
+    let intBlastOpt = if intblast then ["smt.bv.solver=2"] else []
     tactic <- getOpt =<< getOptionSetting z3Tactic cfg
     let tacticOpt = if tactic /= z3TacticDefault then ["tactic.default_tactic=" ++ T.unpack tactic] else []
     return $ tacticOpt ++ intBlastOpt ++ ["-smt2", "-in"] ++ extraOpts
