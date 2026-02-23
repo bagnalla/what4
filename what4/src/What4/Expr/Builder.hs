@@ -3565,6 +3565,28 @@ instance IsExprBuilder (ExprBuilder t st fs) where
     | SemiRingLiteral SR.SemiRingIntegerRepr i _ <- xr =
       bvLit sym w (BV.mkBV w i)
 
+      -- For positive in-range constants, normalize
+      -- integerToBV (mod (bvToInteger x) c) to BV urem.
+      -- This keeps the term entirely in BV theory and exposes the
+      -- bridge shape that downstream SMT backends can handle directly.
+      -- Soundness rationale (core identity + ML-KEM specialization):
+      --   rust-saw/proofs/ml_kem1024/rocq/thm_what4_inttobv_intmod_bridge.v
+    | Just (IntMod x y) <- asApp xr
+    , Just (BVToInteger r) <- asApp x
+    , Just yi <- asInteger y
+    , yi > 0
+    = let rw = bvWidth r in
+      if yi <= maxUnsigned rw
+      then do
+        ybv <- bvLit sym rw (BV.mkBV rw yi)
+        remv <- bvUrem sym r ybv
+        case testNatCases rw w of
+          NatCaseLT LeqProof -> bvZext sym w remv
+          NatCaseEQ          -> return remv
+          NatCaseGT LeqProof -> bvTrunc sym w remv
+      else
+        sbMakeExpr sym (IntegerToBV xr w)
+
     | Just (BVToInteger r) <- asApp xr =
       case testNatCases (bvWidth r) w of
         NatCaseLT LeqProof -> bvZext sym w r

@@ -23,6 +23,7 @@ module What4.Solver.Z3
   , z3Adapter
   , z3Path
   , z3Timeout
+  , z3IntBlast
   , z3Options
   , z3Tactic
   , z3TacticDefault
@@ -93,6 +94,10 @@ z3Tactic = configOption knownRepr "solver.z3.tactic"
 z3TacticDefault :: Text
 z3TacticDefault = ""
 
+-- | Enable Z3's bit-blast transform.
+z3IntBlast :: ConfigOption BaseBoolType
+z3IntBlast = configOption knownRepr "solver.z3.intblast"
+
 z3Options :: [ConfigDesc]
 z3Options =
   let mkPath co = mkOpt co
@@ -108,6 +113,7 @@ z3Options =
   in [ p, t
      , copyOpt (const $ configOptionText z3StrictParsing) strictSMTParseOpt
      , mkOpt z3Tactic stringOptSty (Just "Z3 tactic") (Just (ConcreteString (UnicodeLiteral z3TacticDefault)))
+     , mkOpt z3IntBlast boolOptSty (Just "Enable Z3 xform.bit_blast transform") (Just (ConcreteBool False))
      , deprecatedOpt [p] $ mkPath z3PathOLD
      , deprecatedOpt [t] $ mkTmo z3TimeoutOLD
      ] <> SMT2.smtlib2Options
@@ -138,6 +144,12 @@ instance SMT2.SMTLib2Tweaks Z3 where
     SMT2.arrayConst (indexType idx) rtp v
   smtlib2arraySelect a i = SMT2.arraySelect a (indexCtor i)
   smtlib2arrayUpdate a i = SMT2.arrayStore a (indexCtor i)
+
+  smtlib2BvToIntegerTerm _w x = Just $ Syntax.un_app "ubv_to_int" x
+  smtlib2SBvToIntegerTerm _w x = Just $ Syntax.un_app "sbv_to_int" x
+  smtlib2IntegerToBVTerm w x =
+    let op = "(_ int_to_bv " <> fromString (show (natValue w)) <> ")"
+     in Just $ Syntax.un_app op x
 
   -- Z3 uses a datatype declaration command that differs from the
   -- SMTLib 2.6 standard
@@ -180,9 +192,11 @@ instance SMT2.SMTLib2GenericSolver Z3 where
     let extraOpts = case timeout of
                       Just (ConcreteInteger n) | n > 0 -> ["-t:" ++ show n]
                       _ -> []
+    intblast <- getOpt =<< getOptionSetting z3IntBlast cfg
+    let intBlastOpt = if intblast then ["xform.bit_blast=true"] else []
     tactic <- getOpt =<< getOptionSetting z3Tactic cfg
     let tacticOpt = if tactic /= z3TacticDefault then ["tactic.default_tactic=" ++ T.unpack tactic] else []
-    return $ tacticOpt ++ ["-smt2", "-in"] ++ extraOpts
+    return $ tacticOpt ++ intBlastOpt ++ ["-smt2", "-in"] ++ extraOpts
 
   getErrorBehavior _ = SMT2.queryErrorBehavior
 

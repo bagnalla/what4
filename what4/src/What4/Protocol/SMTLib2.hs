@@ -400,6 +400,18 @@ class Show a => SMTLib2Tweaks a where
   smtlib2StringSubstring :: Term -> Term -> Term -> Term
   smtlib2StringSubstring x off len = SMT2.term_app "str.substr" [x,off,len]
 
+  -- | Optional native unsigned BV->Int bridge for this solver.
+  smtlib2BvToIntegerTerm :: (1 <= w) => NatRepr w -> Term -> Maybe Term
+  smtlib2BvToIntegerTerm _ _ = Nothing
+
+  -- | Optional native signed BV->Int bridge for this solver.
+  smtlib2SBvToIntegerTerm :: (1 <= w) => NatRepr w -> Term -> Maybe Term
+  smtlib2SBvToIntegerTerm _ _ = Nothing
+
+  -- | Optional native Int->BV bridge for this solver.
+  smtlib2IntegerToBVTerm :: (1 <= w) => NatRepr w -> Term -> Maybe Term
+  smtlib2IntegerToBVTerm _ _ = Nothing
+
   -- | The sort of structs with the given field types.
   --
   -- By default, this uses SMTLIB2 datatypes and are not primitive to the language.
@@ -691,6 +703,9 @@ instance SMTLib2Tweaks a => SMTWriter (Writer a) where
       Nothing -> Nothing
   arraySelect = smtlib2arraySelect @a
   arrayUpdate = smtlib2arrayUpdate @a
+  bvToIntegerNative = smtlib2BvToIntegerTerm @a
+  sbvToIntegerNative = smtlib2SBvToIntegerTerm @a
+  integerToBVNative = smtlib2IntegerToBVTerm @a
 
   commentCommand _ b = SMT2.Cmd ("; " <> b)
 

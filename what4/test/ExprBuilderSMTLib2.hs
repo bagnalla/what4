@@ -27,6 +27,7 @@ import           Control.Monad (void)
 import           Control.Monad.IO.Class (MonadIO(..))
 import qualified Data.BitVector.Sized as BV
 import           Data.Foldable
+import           Data.List (isInfixOf)
 import qualified Data.Map as Map
 import           Data.Maybe ( fromMaybe )
 import           Data.Parameterized.Context ( pattern Empty, pattern (:>) )
@@ -46,6 +47,7 @@ import           LibBF
 import           What4.BaseTypes
 import           What4.Config
 import           What4.Expr
+import           What4.Expr.Builder (asApp)
 import           What4.Interface
 import           What4.InterpretedFloatingPoint
 import           What4.Protocol.Online
@@ -1127,6 +1129,20 @@ issue315Test sym solver = do
 
       _ -> fail "expected satisfible model"
 
+testIntegerToBVIntModBVToIntRewrite :: TestTree
+testIntegerToBVIntModBVToIntRewrite =
+  testCase "integerToBV(mod(bvToInteger x, c)) normalizes to bvUrem" $
+  withSym FloatIEEERepr $ \sym -> do
+    let w = knownNat @32
+    x <- freshConstant sym (safeSymbol "x") (BaseBVRepr w)
+    xi <- bvToInteger sym x
+    c <- intLit sym 3329
+    xm <- intMod sym xi c
+    y <- integerToBV sym xm w
+    case asApp y of
+      Just (BVUrem _ _ _) -> pure ()
+      _ -> assertFailure $ "Expected BVUrem normal form, got: " ++ show y
+
 -- | A regression test for #329.
 issue329Test ::
   OnlineSolver solver =>
@@ -1160,6 +1176,31 @@ issue329Test sym solver = do
            (xEval == BV.mkBV w 2) @? "result other than 2"
 
       _ -> fail "expected satisfible model"
+
+testZ3NativeBVIntBridgeSMT2 :: TestTree
+testZ3NativeBVIntBridgeSMT2 =
+  testCase "Z3 native BV/Int bridge SMT2 emission" $
+  withSym FloatIEEERepr $ \sym -> do
+    extendConfig Z3.z3Options (getConfiguration sym)
+    let w = knownNat @32
+    x <- freshConstant sym (safeSymbol "x") (BaseBVRepr w)
+    y <- freshConstant sym (safeSymbol "y") BaseIntegerRepr
+    xi <- bvToInteger sym x
+    one <- intLit sym 1
+    xi1 <- intAdd sym xi one
+    p1 <- intEq sym xi1 y
+    ybv <- integerToBV sym y w
+    c <- bvLit sym w (BV.mkBV w 3329)
+    p2 <- bvEq sym ybv c
+    q <- andPred sym p1 p2
+    ne <- notPred sym q
+    let smtPath = "/tmp/what4-z3-bvint-bridge.smt2"
+    withFile smtPath WriteMode $ \h -> Z3.writeZ3SMT2File sym h [ne]
+    smt <- readFile smtPath
+    assertBool "expected ubv_to_int in Z3 SMT2 output" ("ubv_to_int" `isInfixOf` smt)
+    assertBool "expected int_to_bv in Z3 SMT2 output" ("int_to_bv 32" `isInfixOf` smt)
+    assertBool "unexpected bit-extract sum-of-bits encoding for BV<->Int bridge"
+      (not ("(_ extract" `isInfixOf` smt))
 
 -- | These tests simply ensure that no exceptions are raised.
 testSolverInfo :: TestTree
@@ -1325,6 +1366,7 @@ main = do
         , testCase "Z3 #182 test case" $ withOnlineZ3 issue182Test
         , testCase "Z3 #315 test case" $ withOnlineZ3 issue315Test
         , testCase "Z3 #329 test case" $ withOnlineZ3 issue329Test
+        , testZ3NativeBVIntBridgeSMT2
 
         , arrayCopyTest
         , arraySetTest
@@ -1412,6 +1454,7 @@ main = do
     , testBVDomainArithScale
     , testBVSwap
     , testBVBitreverse
+    , testIntegerToBVIntModBVToIntRewrite
     , testUnsafeSetAbstractValue1
     , testUnsafeSetAbstractValue2
     ]

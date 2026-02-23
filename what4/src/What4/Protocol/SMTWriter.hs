@@ -1006,6 +1006,24 @@ class (SupportTermOps (Term h)) => SMTWriter h where
   -- | Append the given strings
   stringAppend :: [Term h] -> Term h
 
+  -- | Optionally emit a native unsigned BV->Int bridge term.
+  --
+  -- Backends that return @Nothing@ will use the generic sum-of-bits encoding.
+  bvToIntegerNative :: (1 <= w) => NatRepr w -> Term h -> Maybe (Term h)
+  bvToIntegerNative _ _ = Nothing
+
+  -- | Optionally emit a native signed BV->Int bridge term.
+  --
+  -- Backends that return @Nothing@ will use the generic sum-of-bits encoding.
+  sbvToIntegerNative :: (1 <= w) => NatRepr w -> Term h -> Maybe (Term h)
+  sbvToIntegerNative _ _ = Nothing
+
+  -- | Optionally emit a native Int->BV bridge term.
+  --
+  -- Backends that return @Nothing@ will use the axiom-based fallback encoding.
+  integerToBVNative :: (1 <= w) => NatRepr w -> Term h -> Maybe (Term h)
+  integerToBVNative _ _ = Nothing
+
   -- | Forget all previously-declared struct types.
   resetDeclaredStructs :: WriterConn t h -> IO ()
 
@@ -2867,12 +2885,16 @@ appSMTExpr ae = do
     BVToInteger xe -> do
       checkLinearSupport i
       x <- mkExpr xe
-      freshBoundTerm IntegerTypeMap $ bvIntTerm (bvWidth xe) (asBase x)
+      case bvToIntegerNative @h (bvWidth xe) (asBase x) of
+        Just t  -> freshBoundTerm IntegerTypeMap t
+        Nothing -> freshBoundTerm IntegerTypeMap $ bvIntTerm (bvWidth xe) (asBase x)
 
     SBVToInteger xe -> do
       checkLinearSupport i
       x <- mkExpr xe
-      freshBoundTerm IntegerTypeMap $ sbvIntTerm (bvWidth xe) (asBase x)
+      case sbvToIntegerNative @h (bvWidth xe) (asBase x) of
+        Just t  -> freshBoundTerm IntegerTypeMap t
+        Nothing -> freshBoundTerm IntegerTypeMap $ sbvIntTerm (bvWidth xe) (asBase x)
 
     IntegerToBV xe w -> do
       checkLinearSupport i
@@ -2880,12 +2902,15 @@ appSMTExpr ae = do
       x <- mkExpr xe
       let xb = asBase x
 
-      res <- freshConstant "integerToBV" (BVTypeMap w)
-      bvint <- freshBoundTerm IntegerTypeMap $ bvIntTerm w (asBase res)
+      case integerToBVNative @h w xb of
+        Just t  -> freshBoundTerm (BVTypeMap w) t
+        Nothing -> do
+          res <- freshConstant "integerToBV" (BVTypeMap w)
+          bvint <- freshBoundTerm IntegerTypeMap $ bvIntTerm w (asBase res)
 
-      addSideCondition "integerToBV" $
-         (intDivisible (xb - (asBase bvint)) (2^natValue w))
-      return res
+          addSideCondition "integerToBV" $
+             (intDivisible (xb - (asBase bvint)) (2^natValue w))
+          return res
 
     Cplx c -> do
       (rl :+ img) <- traverse mkExpr c
