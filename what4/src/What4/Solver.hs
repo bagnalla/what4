@@ -68,6 +68,7 @@ module What4.Solver
   , cvc5Adapter
   , cvc5Path
   , cvc5Timeout
+  , cvc5IntBlast
   , runCVC5InOverride
   , writeCVC5SMT2File
   , withCVC5

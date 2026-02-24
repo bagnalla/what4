@@ -23,6 +23,7 @@ module What4.Solver.CVC5
   , cvc5Adapter
   , cvc5Path
   , cvc5Timeout
+  , cvc5IntBlast
   , cvc5Options
   , runCVC5InOverride
   , withCVC5
@@ -75,6 +76,10 @@ cvc5RandomSeed = configOption knownRepr "solver.cvc5.random-seed"
 cvc5Timeout :: ConfigOption BaseIntegerType
 cvc5Timeout = configOption knownRepr "solver.cvc5.timeout"
 
+-- | Enable cvc5's bitvector-as-integer solving with iand encoding.
+cvc5IntBlast :: ConfigOption BaseBoolType
+cvc5IntBlast = configOption knownRepr "solver.cvc5.intblast"
+
 -- | Control strict parsing for cvc5 solver responses (defaults
 -- to solver.strict-parsing option setting).
 cvc5StrictParsing :: ConfigOption BaseBoolType
@@ -93,7 +98,11 @@ cvc5Options =
                  (Just "Per-check timeout in milliseconds (zero is none)")
                  (Just (ConcreteInteger 0))
       t1 = tmOpt cvc5Timeout
-  in [ p1, r1, t1
+      i1 = mkOpt cvc5IntBlast
+                boolOptSty
+                (Just "Enable cvc5 intblasting via --solve-bv-as-int=iand")
+                (Just (ConcreteBool False))
+  in [ p1, r1, t1, i1
      , copyOpt (const $ configOptionText cvc5StrictParsing) strictSMTParseOpt
      ] <> SMT2.smtlib2Options
 
@@ -173,10 +182,12 @@ instance SMT2.SMTLib2GenericSolver CVC5 where
   defaultSolverArgs _ sym = do
     let cfg = getConfiguration sym
     timeout <- getOption =<< getOptionSetting cvc5Timeout cfg
+    intblast <- getOpt =<< getOptionSetting cvc5IntBlast cfg
     let extraOpts = case timeout of
                       Just (ConcreteInteger n) | n > 0 -> ["--tlimit-per=" ++ show n]
                       _ -> []
-    return $ ["--lang", "smt2", "--incremental", "--strings-exp", "--fp-exp"] ++ extraOpts
+    let intBlastOpt = if intblast then ["--solve-bv-as-int=iand"] else []
+    return $ ["--lang", "smt2", "--incremental", "--strings-exp", "--fp-exp"] ++ intBlastOpt ++ extraOpts
 
   getErrorBehavior _ = SMT2.queryErrorBehavior
 
@@ -189,8 +200,9 @@ instance SMT2.SMTLib2GenericSolver CVC5 where
     SMT2.setLogic writer Syntax.allLogic
     -- Tell cvc5 to produce models
     SMT2.setProduceModels writer True
-    -- Tell cvc5 to produce abducts
-    SMT2.setOption writer "produce-abducts" "true"
+    -- Tell cvc5 to produce abducts, if that feature is enabled.
+    when (supportedFeatures writer `hasProblemFeature` useProduceAbducts) $
+      SMT2.setOption writer "produce-abducts" "true"
 
 runCVC5InOverride
   :: ExprBuilder t st fs
@@ -198,8 +210,10 @@ runCVC5InOverride
   -> [BoolExpr t]
   -> (SatResult (GroundEvalFn t, Maybe (ExprRangeBindings t)) () -> IO a)
   -> IO a
-runCVC5InOverride = SMT2.runSolverInOverride CVC5 nullAcknowledgementAction
-                    (SMT2.defaultFeatures CVC5) (Just cvc5StrictParsing)
+runCVC5InOverride sym logData goals k = do
+  feat <- cvc5DefaultFeatures sym
+  SMT2.runSolverInOverride CVC5 nullAcknowledgementAction
+    feat (Just cvc5StrictParsing) sym logData goals k
 
 -- | Run cvc5 in a session. cvc5 will be configured to produce models, but
 -- otherwise left with the default configuration.
@@ -211,8 +225,10 @@ withCVC5
   -> (SMT2.Session t CVC5 -> IO a)
     -- ^ Action to run
   -> IO a
-withCVC5 = SMT2.withSolver CVC5 nullAcknowledgementAction
-           (SMT2.defaultFeatures CVC5) (Just cvc5StrictParsing)
+withCVC5 sym path logData action = do
+  feat <- cvc5DefaultFeatures sym
+  SMT2.withSolver CVC5 nullAcknowledgementAction
+    feat (Just cvc5StrictParsing) sym path logData action
 
 setInteractiveLogicAndOptions ::
   SMT2.SMTLib2Tweaks a =>
@@ -242,6 +258,13 @@ instance OnlineSolver (SMT2.Writer CVC5) where
           timeout feat (Just cvc5StrictParsing) mbIOh sym
 
   shutdownSolverProcess = SMT2.shutdownSolver CVC5
+
+cvc5DefaultFeatures :: ExprBuilder t st fs -> IO ProblemFeatures
+cvc5DefaultFeatures sym = do
+  intblast <- getOpt =<< getOptionSetting cvc5IntBlast (getConfiguration sym)
+  pure $ if intblast
+         then SMT2.defaultFeatures CVC5 .&. complement useProduceAbducts
+         else SMT2.defaultFeatures CVC5
 
 
 -- | `CVC5_SyGuS` implements a `SMT2.SMTLib2GenericSolver` instance that is
