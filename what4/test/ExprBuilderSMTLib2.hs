@@ -47,7 +47,6 @@ import           LibBF
 import           What4.BaseTypes
 import           What4.Config
 import           What4.Expr
-import           What4.Expr.Builder (asApp)
 import           What4.Interface
 import           What4.InterpretedFloatingPoint
 import           What4.Protocol.Online
@@ -1129,20 +1128,6 @@ issue315Test sym solver = do
 
       _ -> fail "expected satisfible model"
 
-testIntegerToBVIntModBVToIntRewrite :: TestTree
-testIntegerToBVIntModBVToIntRewrite =
-  testCase "integerToBV(mod(bvToInteger x, c)) normalizes to bvUrem" $
-  withSym FloatIEEERepr $ \sym -> do
-    let w = knownNat @32
-    x <- freshConstant sym (safeSymbol "x") (BaseBVRepr w)
-    xi <- bvToInteger sym x
-    c <- intLit sym 3329
-    xm <- intMod sym xi c
-    y <- integerToBV sym xm w
-    case asApp y of
-      Just (BVUrem _ _ _) -> pure ()
-      _ -> assertFailure $ "Expected BVUrem normal form, got: " ++ show y
-
 -- | A regression test for #329.
 issue329Test ::
   OnlineSolver solver =>
@@ -1454,7 +1439,6 @@ main = do
     , testBVDomainArithScale
     , testBVSwap
     , testBVBitreverse
-    , testIntegerToBVIntModBVToIntRewrite
     , testUnsafeSetAbstractValue1
     , testUnsafeSetAbstractValue2
     ]

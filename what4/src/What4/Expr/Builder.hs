@@ -2402,17 +2402,6 @@ instance IsExprBuilder (ExprBuilder t st fs) where
       -- As integers.
     | Just xi <- asInteger x, Just yi <- asInteger y, yi /= 0 =
         intLit sym (xi `mod` abs yi)
-      -- For positive in-range constants, preserve modulo semantics while
-      -- staying in BV theory: mod(bvToInteger x, c) = bvToInteger (x urem c).
-    | Just (BVToInteger xbv) <- asApp x
-    , Just yi <- asInteger y
-    , yi > 0
-    = let w = bvWidth xbv in
-      if yi <= maxUnsigned w
-      then do ybv <- bvLit sym w (BV.mkBV w yi)
-              r <- bvUrem sym xbv ybv
-              bvToInteger sym r
-      else sbMakeExpr sym (IntMod x y)
     | Just (SemiRingSum xsum) <- asApp x
     , SR.SemiRingIntegerRepr <- WSum.sumRepr xsum
     , Just yi <- asInteger y
@@ -3564,28 +3553,6 @@ instance IsExprBuilder (ExprBuilder t st fs) where
   integerToBV sym xr w
     | SemiRingLiteral SR.SemiRingIntegerRepr i _ <- xr =
       bvLit sym w (BV.mkBV w i)
-
-      -- For positive in-range constants, normalize
-      -- integerToBV (mod (bvToInteger x) c) to BV urem.
-      -- This keeps the term entirely in BV theory and exposes the
-      -- bridge shape that downstream SMT backends can handle directly.
-      -- Soundness rationale (core identity + ML-KEM specialization):
-      --   rust-saw/proofs/ml_kem1024/rocq/thm_what4_inttobv_intmod_bridge.v
-    | Just (IntMod x y) <- asApp xr
-    , Just (BVToInteger r) <- asApp x
-    , Just yi <- asInteger y
-    , yi > 0
-    = let rw = bvWidth r in
-      if yi <= maxUnsigned rw
-      then do
-        ybv <- bvLit sym rw (BV.mkBV rw yi)
-        remv <- bvUrem sym r ybv
-        case testNatCases rw w of
-          NatCaseLT LeqProof -> bvZext sym w remv
-          NatCaseEQ          -> return remv
-          NatCaseGT LeqProof -> bvTrunc sym w remv
-      else
-        sbMakeExpr sym (IntegerToBV xr w)
 
     | Just (BVToInteger r) <- asApp xr =
       case testNatCases (bvWidth r) w of

@@ -31,7 +31,6 @@ import           Test.Tasty.HUnit
 import           Test.Tasty.Hedgehog.Alt
 import           What4.Concrete
 import           What4.Expr
-import           What4.Expr.Builder (asApp)
 import           What4.Interface
 import           What4.Internal (assertionsEnabled)
 
@@ -227,32 +226,6 @@ testIntDivMod = testGroup "integer division and mod"
           let negdivxy = fromConcreteInteger negdivxy_c
           divxNegy === negdivxy
         _ -> failure
-  , testCase "intMod (bvToInteger x) k rewrites to bvToInteger (bvUrem x k) for in-range k" $
-      withTestSolver $ \sym -> do
-        let w = knownNat @32
-        x <- freshConstant sym (safeSymbol "x") (BaseBVRepr w)
-        k <- intLit sym 3329
-        xi <- bvToInteger sym x
-        m <- intMod sym xi k
-        case asApp m of
-          Just (BVToInteger r) ->
-            case asApp r of
-              Just (BVUrem _ _ y') -> do
-                case asBV y' of
-                  Just ybv -> 3329 @=? BV.asUnsigned ybv
-                  Nothing -> assertFailure "expected concrete BV divisor"
-              _ -> assertFailure "expected BVUrem under BVToInteger"
-          _ -> assertFailure "expected BVToInteger form after rewrite"
-  , testCase "intMod (bvToInteger x) k does not rewrite when k is out of range" $
-      withTestSolver $ \sym -> do
-        let w = knownNat @32
-        x <- freshConstant sym (safeSymbol "x") (BaseBVRepr w)
-        k <- intLit sym (2^(32::Int))
-        xi <- bvToInteger sym x
-        m <- intMod sym xi k
-        case asApp m of
-          Just IntMod{} -> return ()
-          _ -> assertFailure "expected IntMod form for out-of-range modulus"
   ]
 
 testBvIsNeg :: TestTree
